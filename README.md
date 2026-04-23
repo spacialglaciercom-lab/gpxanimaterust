@@ -1,147 +1,113 @@
-# GPX Route Animator - Web Version
+# gpxanimate
 
-A Streamlit web application for animating GPX file routes, adapted from the original React Native mobile app.
+A GPX route animator web server built with Rust and Axum. Upload a GPX file and get an animated Leaflet map visualization of your route.
 
 ## Features
 
-- **GPX File Upload**: Upload GPX files directly from your browser
-- **Route Visualization**: 
-  - 🔴 **Red** for completed/traversed segments
-  - 🟡 **Yellow** for pending segments
-- **Interactive Map**: Leaflet.js map with OpenStreetMap tiles
-- **Playback Controls**:
-  - Play/Pause animation
-  - Rewind (jump back 5 segments)
-  - Forward (jump ahead 5 segments)
-  - Reset to beginning
-  - Seek slider for precise navigation
-- **Speed Control**: Adjustable playback speed (0.5x, 1x, 2x, 4x, 8x)
-- **Stats Display**: Progress percentage, completed distance, total distance, elevation gain/loss
-- **Route Statistics**: Distance, elevation gain/loss, duration, point count
+- Parse GPX files with track points, elevation, and timestamps
+- Haversine-based distance calculation (km and miles)
+- Elevation gain/loss statistics
+- Duration calculation from timestamps
+- Animated route playback on a Leaflet map with play/pause/reset/seek controls
+- Adjustable playback speed (0.5x to 8x)
+- Two-polyline visualization (completed in red, pending in yellow)
+- 10 MB upload limit with middleware-enforced body size
 
-## Installation
-
-### Prerequisites
-- Python 3.7+
-- pip (Python package manager)
-
-### Setup
+## Quick Start
 
 ```bash
-# Clone or download this repository
-cd gpx-route-animator-web
+# Build and run
+cargo run --release
 
-# Create a virtual environment (recommended)
-python -m venv venv
-
-# Activate the virtual environment
-# On Windows:
-venv\Scripts\activate
-# On macOS/Linux:
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+# Or install from crates.io
+cargo install gpxanimate
+gpxanimate
 ```
 
-## Usage
+The server starts on port 8080 by default. Set the `PORT` environment variable to change it:
 
 ```bash
-# Run the Streamlit app
-streamlit run streamlit_app.py
+PORT=3000 gpxanimate
 ```
 
-Then open your browser to `http://localhost:8501`
+Open `http://localhost:8080` in a browser, upload a `.gpx` file, and watch your route animate.
 
-### Using the App
-1. **Upload a GPX File**: Click "Choose a GPX file" button and select your GPX file
-2. **View Statistics**: See route distance, elevation, and other stats
-3. **Play Animation**: Press the play button to start route animation
-4. **Adjust Speed**: Click speed buttons (0.5x to 8x) to change animation speed
-5. **Navigate**: Use rewind/forward buttons or drag the slider to jump to specific segments
-6. **View Full Route**: The map automatically fits to show the entire route
+## API
 
-## GPX File Format
+### `POST /upload`
 
-The app supports standard GPX files with track points (`<trkpt>`), waypoints (`<wpt>`), or route points (`<rtept>`):
+Upload a GPX file as multipart form data (field name: `file`).
 
-```xml
-<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1">
-  <trk>
-    <trkseg>
-      <trkpt lat="40.7128" lon="-74.0060"></trkpt>
-      <trkpt lat="40.7138" lon="-74.0050"></trkpt>
-      <!-- more points -->
-    </trkseg>
-  </trk>
-</gpx>
+**Response** (200 OK):
+
+```json
+{
+  "route": {
+    "coordinates": [{"latitude": 40.7128, "longitude": -74.006}],
+    "distances": [0.0, 55.3],
+    "total_distance": 1668.5,
+    "point_count": 25
+  },
+  "stats": {
+    "total_distance_km": 1.67,
+    "total_distance_miles": 1.04,
+    "point_count": 25,
+    "segment_count": 24,
+    "elevation_gain": 0.0,
+    "elevation_loss": 0.0,
+    "duration_hours": null
+  }
+}
 ```
 
-## Dependencies
+**Error responses:**
 
-- `streamlit` - Web application framework
-- `gpxpy` - GPX file parsing
+| Status | Condition |
+|--------|-----------|
+| 400 | No file uploaded, file too large (>10 MB), or multipart error |
+| 422 | Invalid XML, missing lat/lon attributes, no track points, or fewer than 2 points |
 
-## Technical Details
+## Development
 
-### Architecture
-This is a hybrid Streamlit + JavaScript application:
-- **Backend**: Streamlit (Python) handles file upload and GPX parsing
-- **Frontend**: JavaScript/Leaflet.js handles interactive map and animation
-- **Communication**: Data is passed from Python to JavaScript via Streamlit's `components.html()`
+```bash
+# Run tests (unit + integration)
+cargo test
 
-### Key Components
+# Run with debug logging
+RUST_LOG=debug cargo run
 
-1. **GPX Parsing**: Uses `gpxpy` library to extract coordinates, elevations, and timestamps
-2. **Distance Calculation**: Haversine formula for accurate distance between points
-3. **Map Rendering**: Leaflet.js with OpenStreetMap tiles (no API key required)
-4. **Animation**: JavaScript interval-based animation with speed control
-5. **UI Controls**: HTML/CSS buttons and sliders with event handlers
+# Build release binary
+cargo build --release
+```
 
-## Customization
+## Architecture
 
-### Colors
-Edit the colors in the JavaScript section of `streamlit_app.py`:
-- Completed route: `#E74C3C` (red)
-- Pending route: `#F7DC6F` (yellow)
-- Current position: `#2980B9` (blue)
-
-### Animation Speed
-Modify the base interval in the `playAnimation()` function (default: 500ms)
-
-### Map Tiles
-Change the tile layer URL to use different map providers
-
-## Troubleshooting
-
-**Map not showing?**
-- Check browser console for JavaScript errors
-- Ensure internet connection for loading Leaflet.js and map tiles
-- Try a different browser
-
-**GPX file not loading?**
-- Check file format matches standard GPX structure
-- Ensure file contains valid track points
-
-**Animation stuttering?**
-- Reduce playback speed
-- GPX files with thousands of points may need optimization
-- Try a simpler route file
-
-## Limitations
-
-- Large GPX files (>10,000 points) may cause performance issues
-- Animation is client-side only (no server-side processing)
-- Requires internet connection for map tiles
-- Mobile browser support may vary
+```
+src/
+  main.rs          # Entry point, TCP listener, tracing init
+  lib.rs           # Public module re-exports
+  error.rs         # AppError enum with IntoResponse
+  models.rs        # TrackPoint, RouteData, RouteStats, UploadResponse
+  geo.rs           # Haversine distance calculation
+  gpx/
+    mod.rs         # Module re-exports
+    parser.rs      # SAX-like GPX parser (quick-xml)
+    stats.rs       # Route statistics computation
+  routes/
+    mod.rs          # Router builder with middleware layers
+    upload.rs       # POST /upload handler
+static/
+  index.html       # SPA shell with Leaflet map
+  app.js           # Frontend animation logic
+tests/
+  integration.rs   # HTTP integration tests (axum-test)
+```
 
 ## License
 
-MIT License - Feel free to use and modify for your projects.
+Licensed under either of
 
-## Credits
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
+- MIT License ([LICENSE-MIT](LICENSE-MIT))
 
-- Original React Native app: GPX Route Animator
-- Mapping: Leaflet.js and OpenStreetMap
-- Web framework: Streamlit
+at your option.

@@ -1,6 +1,6 @@
-venv/
-__pycache__/
-*.pyc
-*.pyo
-.env
+# Rust
+/target
+
+# OS
 .DS_Store
+.env
